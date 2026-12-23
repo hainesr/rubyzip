@@ -47,5 +47,18 @@ module Zip
       s = pack_for_c_dir
       (self.class.const_get(:HEADER_ID) + [s.bytesize].pack('v')) << s
     end
+
+    private
+
+    # When merging a value from another header, keep the first value seen.
+    # If the other header holds a different value, the headers disagree, so
+    # mark the field as malformed.
+    def merge_value(current, value)
+      return current if value.nil?
+      return value if current.nil?
+
+      @malformed = true if current != value
+      current
+    end
   end
 end

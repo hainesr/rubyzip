@@ -200,7 +200,7 @@ class ZipExtraFieldTest < Minitest::Test
 
     assert(extra.member?(:universaltime))
     refute_predicate(extra[:universaltime], :valid?)
-    assert_predicate(extra[:iunix], :valid?) # Inherits Generic#valid?
+    assert_predicate(extra[:iunix], :valid?)
 
     # IUnix has no data in the central directory header.
     assert_equal("Ux\x00\x00foo".b, extra.to_c_dir_bin)
