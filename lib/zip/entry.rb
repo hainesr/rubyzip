@@ -849,16 +849,26 @@ module Zip
 
     # apply missing data from the zip64 extra information field, if present
     # (required when file sizes exceed 2**32, but can be used for all files)
+    ZIP64_VALUE_NAMES = ['uncompressed size', 'compressed size', 'local header offset'].freeze
+    private_constant :ZIP64_VALUE_NAMES
+
     def parse_zip64_extra(for_local_header) # :nodoc:
       return unless zip64?
 
-      if for_local_header
-        @size, @compressed_size = @extra[:zip64].parse(@size, @compressed_size)
-      else
-        @size, @compressed_size, @local_header_offset = @extra[:zip64].parse(
-          @size, @compressed_size, @local_header_offset
+      values = [@size, @compressed_size]
+      values << @local_header_offset unless for_local_header
+      values = @extra[:zip64].parse(*values).first(values.size)
+
+      # The Zip64 field returns nil for any value it should hold but does not.
+      missing = values.index(nil)
+      unless missing.nil?
+        raise InvalidEntryError.new(
+          @name, "Zip64 extra field is missing the #{ZIP64_VALUE_NAMES[missing]}"
         )
       end
+
+      @size, @compressed_size = values
+      @local_header_offset = values[2] unless for_local_header
     end
 
     def parse_aes_extra # :nodoc:

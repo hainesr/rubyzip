@@ -234,4 +234,22 @@ class ZipExtraFieldTest < Minitest::Test
     assert_predicate(zip64, :valid?)
     refute_empty(extra.to_c_dir_bin)
   end
+
+  # Values that the header says are in the Zip64 field, but that are not, are
+  # returned as nil rather than as the 0xFFFFFFFF placeholder.
+  def test_zip64_parse_with_missing_values
+    zip64 = ::Zip::ExtraField::Zip64.new("\x01\x00\x08\x00".b + [42].pack('Q<'))
+    assert_equal([42, nil, 10, nil], zip64.parse(0xFFFFFFFF, 0xFFFFFFFF, 10))
+
+    zip64 = ::Zip::ExtraField::Zip64.new("\x01\x00\x03\x00abc".b)
+    assert_equal([nil, 5, nil, nil], zip64.parse(0xFFFFFFFF, 5, 0xFFFFFFFF))
+  end
+
+  def test_zip64_parse_with_all_values
+    zip64 = ::Zip::ExtraField::Zip64.new("\x01\x00\x1C\x00".b + [1, 2, 3, 4].pack('Q<Q<Q<V'))
+    assert_equal([1, 2, 3, 4], zip64.parse(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFF))
+
+    zip64 = ::Zip::ExtraField::Zip64.new("\x01\x00\x08\x00".b + [1].pack('Q<'))
+    assert_equal([5, 6, 1, nil], zip64.parse(5, 6, 0xFFFFFFFF))
+  end
 end

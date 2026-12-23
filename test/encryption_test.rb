@@ -326,7 +326,49 @@ class EncryptionTest < Minitest::Test
     end
   end
 
+  # The sizes in the headers are not covered by the AES authentication code,
+  # so an entry whose sizes cannot be right is rejected.
+  def test_aes_compressed_size_too_small_is_rejected
+    zip = aes_zip
+    zip[18, 4] = [27].pack('V') # Less than the AES-256 header and MAC (28 bytes).
+
+    assert_aes_entry_rejected_when_read(
+      zip, 'compressed size is too small for AES encrypted data'
+    )
+  end
+
+  def test_aes_stored_size_mismatch_is_rejected
+    zip = aes_zip(Zip::Entry::STORED)
+    zip[22, 4] = [6].pack('V') # The stored data is 5 bytes.
+
+    assert_aes_entry_rejected_when_read(
+      zip, 'stored AES encrypted data does not match its uncompressed size'
+    )
+  end
+
   private
+
+  def assert_aes_entry_rejected_when_read(zip, reason)
+    Zip::InputStream.open(
+      StringIO.new(zip),
+      decrypter: Zip::AESDecrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
+    ) do |zis|
+      error = assert_raises(Zip::InvalidEntryError) { zis.get_next_entry }
+      assert_equal('secret.txt', error.entry_name)
+      assert_equal("Entry 'secret.txt' cannot be read: #{reason}.", error.message)
+    end
+  end
+
+  # Write an AES-256 encrypted zip with a single entry, `secret.txt`, whose
+  # sizes are in its local header rather than in a Zip64 extra field.
+  def aes_zip(compression_method = Zip::Entry::DEFLATED)
+    Zip.write_zip64_support = false
+    encrypter = Zip::AESEncrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
+    Zip::OutputStream.write_buffer(StringIO.new, encrypter: encrypter) do |zos|
+      zos.put_next_entry('secret.txt', '', Zip::ExtraField.new, compression_method)
+      zos << 'hello'
+    end.string
+  end
 
   def assert_aes_entry_rejected(zip, reason)
     error = assert_raises(Zip::InvalidEntryError) { Zip::File.open_buffer(zip) }

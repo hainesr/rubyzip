@@ -77,8 +77,10 @@ module Zip
     # Returns nil when there are no more entries.
     #
     # Raises InvalidEntryError if the next entry cannot be read, such as one
-    # with an unsupported AES encryption strength. The stream cannot move past
-    # such an entry, so any entries after it cannot be read either.
+    # with an unsupported AES encryption strength, a Zip64 extra field that is
+    # missing a size, or sizes that are inconsistent with its AES encryption.
+    # The stream cannot move past such an entry, so any entries after it cannot
+    # be read either.
     def get_next_entry
       unless @current_entry.nil?
         raise StreamingError, @current_entry if @current_entry.incomplete?
@@ -287,11 +289,19 @@ module Zip
     # authentication code, so make sure that they are consistent with each
     # other before trusting them.
     def check_aes_sizes(payload_size)
-      raise Error, 'Invalid AES encrypted entry size' if payload_size.negative?
+      if payload_size.negative?
+        raise InvalidEntryError.new(
+          @current_entry.name, 'compressed size is too small for AES encrypted data'
+        )
+      end
       return unless @current_entry.compression_method == ::Zip::COMPRESSION_METHOD_STORE
 
       # Stored data is the same size as its encrypted form.
-      raise Error, 'Invalid AES encrypted entry size' if payload_size != decompressed_size
+      return if payload_size == decompressed_size
+
+      raise InvalidEntryError.new(
+        @current_entry.name, 'stored AES encrypted data does not match its uncompressed size'
+      )
     end
 
     # The decompressor decides when it has reached the end of an entry, based
