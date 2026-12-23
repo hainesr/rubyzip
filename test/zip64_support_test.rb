@@ -39,6 +39,61 @@ class Zip64SupportTest < Minitest::Test
     end
   end
 
+  # With Zip64 write support off, a Zip64 field that is already there must
+  # still be filled in, so that the local header's size markers have data.
+  def test_existing_zip64_field_filled_with_write_support_off
+    zip = zip64_zip
+    compressed_size = Zip::File.open_buffer(zip).entries.first.compressed_size
+
+    # Leave only the uncompressed size in the central directory Zip64 field.
+    offset = cdir_offset(zip)
+    shrink_zip64_field(zip, offset, local: false)
+    zip[offset + 20, 4] = [compressed_size].pack('V')
+
+    Zip.write_zip64_support = false
+    zf = Zip::File.open_buffer(zip)
+    zf.get_output_stream('b.txt') { |os| os << 'world' }
+    out = zf.write_buffer(StringIO.new).string
+
+    Zip::InputStream.open(StringIO.new(out)) do |zis|
+      %w[a.txt hello b.txt world].each_slice(2) do |name, content|
+        entry = zis.get_next_entry
+        assert_equal(name, entry.name)
+        assert_equal(content.bytesize, entry.size)
+        assert_equal(content, zis.read)
+      end
+      assert_nil(zis.get_next_entry)
+    end
+
+    Zip::File.open_buffer(out) do |zip_file|
+      assert_equal('hello', zip_file.read('a.txt'))
+      assert_equal('world', zip_file.read('b.txt'))
+    end
+  ensure
+    Zip.reset!
+  end
+
+  def test_local_zip64_field_with_one_size_filled_with_write_support_off
+    [:original_size, :compressed_size].each do |size|
+      Zip.write_zip64_support = false
+      entry = Zip::Entry.new('f.zip', 'a.txt', size: 5, compressed_size: 5, crc: 1)
+      entry.extra.create(:zip64).send(:"#{size}=", 5)
+
+      io = StringIO.new(+'')
+      entry.write_local_entry(io)
+      io << 'hello'
+      io.rewind
+
+      read = Zip::Entry.read_local_entry(io)
+      assert_equal(5, read.size)
+      assert_equal(5, read.compressed_size)
+      assert_equal(5, read.extra[:zip64].original_size)
+      assert_equal(5, read.extra[:zip64].compressed_size)
+    end
+  ensure
+    Zip.reset!
+  end
+
   private
 
   def assert_zip64_entry_rejected(missing, &block)

@@ -526,6 +526,8 @@ Since version 3.0, Zip64 support is enabled for writing by default. To disable i
 Zip.write_zip64_support = false
 ```
 
+With Zip64 write support disabled, rubyzip will not add Zip64 extra fields to entries, but an entry that already has one, read from an existing archive, keeps it.
+
 Prior to version 3.0, Zip64 support is disabled for writing by default.
 
 _NOTE_: If Zip64 write support is enabled then any extractor subsequently used may also require Zip64 support to read from the resultant archive.
