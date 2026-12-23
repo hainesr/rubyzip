@@ -955,7 +955,17 @@ module Zip
     end
 
     def prep_cdir_zip64_extra
-      return unless ::Zip.write_zip64_support
+      # Without Zip64 write support no Zip64 field is added, but one that is
+      # already there is filled in, so that the header's markers have data.
+      return unless ::Zip.write_zip64_support || zip64?
+
+      if zip64?
+        # The entry may have moved since its Zip64 field was read, so its
+        # offset is set again below only if it is still needed. Every entry
+        # is written to one disk, so a disk number is never needed.
+        @extra[:zip64].relative_header_offset = nil
+        @extra[:zip64].disk_start_number = nil
+      end
 
       if (@size && @size >= 0xFFFFFFFF) || @compressed_size >= 0xFFFFFFFF ||
          @local_header_offset >= 0xFFFFFFFF
