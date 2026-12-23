@@ -73,6 +73,9 @@ module Zip
 
     # Opens a zip archive. Pass create: true to create
     # a new archive if it doesn't exist already.
+    #
+    # Raises InvalidEntryError if the central directory holds an entry that
+    # cannot be read, such as one with an unsupported AES encryption strength.
     def initialize(path_or_io, create: false, buffer: false,
                    restore_ownership: DEFAULT_RESTORE_OPTIONS[:restore_ownership],
                    restore_permissions: DEFAULT_RESTORE_OPTIONS[:restore_permissions],

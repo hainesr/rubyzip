@@ -75,6 +75,10 @@ module Zip
     # the entry data. It is necessary to call this method on a newly created
     # InputStream before reading from the first entry in the archive.
     # Returns nil when there are no more entries.
+    #
+    # Raises InvalidEntryError if the next entry cannot be read, such as one
+    # with an unsupported AES encryption strength. The stream cannot move past
+    # such an entry, so any entries after it cannot be read either.
     def get_next_entry
       unless @current_entry.nil?
         raise StreamingError, @current_entry if @current_entry.incomplete?

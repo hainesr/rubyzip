@@ -349,6 +349,10 @@ module Zip
     end
 
     class << self
+      # Returns nil if there is no complete header to read, which is also how
+      # the end of the entries is found. A complete header that describes an
+      # entry that cannot be read raises `InvalidEntryError` instead, so that
+      # it, and the entries after it, are not silently skipped.
       def read_c_dir_entry(io) # :nodoc:
         path = if io.respond_to?(:path)
                  io.path
@@ -358,15 +362,18 @@ module Zip
         entry = new(path)
         entry.read_c_dir_entry(io)
         entry
+      rescue InvalidEntryError
+        raise
       rescue Error
         nil
       end
 
+      # See `read_c_dir_entry` for when this returns nil and when it raises.
       def read_local_entry(io) # :nodoc:
         entry = new(io)
         entry.read_local_entry(io)
         entry
-      rescue SplitArchiveError
+      rescue SplitArchiveError, InvalidEntryError
         raise
       rescue Error
         nil
@@ -857,23 +864,24 @@ module Zip
     def parse_aes_extra # :nodoc:
       return unless aes?
 
-      if @extra[:aes].vendor_id != 'AE'
-        raise Error, "Unsupported encryption method #{@extra[:aes].vendor_id}"
+      aes = @extra[:aes]
+      if aes.vendor_id != 'AE'
+        raise InvalidEntryError.new(@name, "unsupported AES vendor ID #{aes.vendor_id}")
       end
 
-      unless ::Zip::AESEncryption::VERSIONS.include? @extra[:aes].vendor_version
-        raise Error, "Unsupported encryption style #{@extra[:aes].vendor_version}"
+      unless ::Zip::AESEncryption::VERSIONS.include?(aes.vendor_version)
+        raise InvalidEntryError.new(@name, "unsupported AES version #{aes.vendor_version}")
       end
 
-      unless ::Zip::AESEncryption::STRENGTHS.include? @extra[:aes].encryption_strength
-        raise Error, "Unsupported encryption strength #{@extra[:aes].encryption_strength}"
+      unless ::Zip::AESEncryption::STRENGTHS.include?(aes.encryption_strength)
+        raise InvalidEntryError.new(@name, "unsupported AES strength #{aes.encryption_strength}")
       end
 
-      if @extra[:aes].compression_method.nil?
-        raise Error, 'AES extra field is missing its compression method'
+      if aes.compression_method.nil?
+        raise InvalidEntryError.new(@name, 'AES extra field is missing its compression method')
       end
 
-      @compression_method = @extra[:aes].compression_method if ftype != :directory
+      @compression_method = aes.compression_method if ftype != :directory
     end
 
     # AES-encrypted entries always store `COMPRESSION_METHOD_AES` (99) on the

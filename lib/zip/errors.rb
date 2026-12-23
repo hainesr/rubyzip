@@ -125,6 +125,29 @@ module Zip
     end
   end
 
+  # Error raised when an entry's header has been read in full, but describes
+  # an entry that rubyzip cannot read, such as one with an unsupported AES
+  # encryption strength.
+  class InvalidEntryError < Error
+    # The name of the entry that has caused this error.
+    attr_reader :entry_name
+
+    # The reason that the entry cannot be read.
+    attr_reader :reason
+
+    # Create a new InvalidEntryError with the specified entry name and reason.
+    def initialize(entry_name, reason)
+      super()
+      @entry_name = entry_name
+      @reason = reason
+    end
+
+    # The message returned by this error.
+    def message
+      "Entry '#{@entry_name}' cannot be read: #{@reason}."
+    end
+  end
+
   # Error raised if a split archive is read. Rubyzip does not support reading
   # split archives.
   class SplitArchiveError < Error

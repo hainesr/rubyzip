@@ -282,40 +282,83 @@ class EncryptionTest < Minitest::Test
     end
   end
 
-  # As with an unsupported vendor ID or version, an entry with an unsupported
-  # AES extra field is rejected when it is read, so it is not listed.
+  # An entry with an AES extra field that rubyzip cannot use is rejected with
+  # an error when it is read, rather than being silently left out along with
+  # every entry after it.
+  def test_aes_unsupported_vendor_id_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00XX\x03\x08\x00".b)
+    assert_aes_entry_rejected(zip, 'unsupported AES vendor ID XX')
+  end
+
+  def test_aes_unsupported_version_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x09\x00AE\x03\x08\x00".b)
+    assert_aes_entry_rejected(zip, 'unsupported AES version 9')
+  end
+
   def test_aes_unsupported_strength_is_rejected
     zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00AE\x07\x08\x00".b)
-    assert_aes_entry_rejected(zip)
+    assert_aes_entry_rejected(zip, 'unsupported AES strength 7')
   end
 
   def test_aes_truncated_extra_field_is_rejected
     # Only 5 of the 7 bytes belong to the AES field, so it has no compression method.
     zip = aes_zip_with_extra_field("\x01\x99\x05\x00\x02\x00AE\x03\x08\x00".b)
-    assert_aes_entry_rejected(zip)
+    assert_aes_entry_rejected(zip, 'AES extra field is missing its compression method')
+  end
 
-    # And so the archive can be committed without a TypeError.
-    Zip::File.open_buffer(zip) { |zf| zf.get_output_stream('added.txt') { |os| os << 'x' } }
+  def test_aes_rejected_entry_after_a_good_entry
+    zip = aes_zip_with_extra_field(
+      "\x01\x99\x07\x00\x02\x00AE\x07\x08\x00".b, names: ['first.txt', 'secret.txt'], bad: 1
+    )
+
+    error = assert_raises(Zip::InvalidEntryError) { Zip::File.open_buffer(zip) }
+    assert_equal('secret.txt', error.entry_name)
+
+    Zip::InputStream.open(
+      StringIO.new(zip),
+      decrypter: Zip::AESDecrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
+    ) do |zis|
+      assert_equal('first.txt', zis.get_next_entry.name)
+      assert_equal('hello', zis.read)
+
+      error = assert_raises(Zip::InvalidEntryError) { zis.get_next_entry }
+      assert_equal('secret.txt', error.entry_name)
+    end
   end
 
   private
 
-  def assert_aes_entry_rejected(zip)
-    assert_empty(Zip::File.open_buffer(zip).entries)
-    assert_nil(Zip::InputStream.open(StringIO.new(zip), &:get_next_entry))
+  def assert_aes_entry_rejected(zip, reason)
+    error = assert_raises(Zip::InvalidEntryError) { Zip::File.open_buffer(zip) }
+    assert_equal('secret.txt', error.entry_name)
+    assert_equal("Entry 'secret.txt' cannot be read: #{reason}.", error.message)
+
+    Zip::InputStream.open(StringIO.new(zip)) do |zis|
+      error = assert_raises(Zip::InvalidEntryError) { zis.get_next_entry }
+      assert_equal("Entry 'secret.txt' cannot be read: #{reason}.", error.message)
+    end
   end
 
-  # Write an AES-256 encrypted zip, then replace its AES extra field, in both
-  # the local and central directory headers, with `extra`.
-  def aes_zip_with_extra_field(extra)
+  # Write an AES-256 encrypted zip with an entry for each of `names`, then
+  # replace the AES extra field of the entry at index `bad`, in both its local
+  # and central directory headers, with `extra`.
+  def aes_zip_with_extra_field(extra, names: ['secret.txt'], bad: 0)
     aes = "\x01\x99\x07\x00\x02\x00AE\x03\x08\x00".b
     encrypter = Zip::AESEncrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
     zip = Zip::OutputStream.write_buffer(StringIO.new, encrypter: encrypter) do |zos|
-      zos.put_next_entry('secret.txt')
-      zos << 'hello'
+      names.each do |name|
+        zos.put_next_entry(name)
+        zos << 'hello'
+      end
     end.string
 
-    assert_equal(2, zip.scan(aes).size)
-    zip.gsub(aes, extra)
+    # The local headers all come before the central directory headers.
+    offsets = []
+    offset = -1
+    offsets << offset while (offset = zip.index(aes, offset + 1))
+    assert_equal(2 * names.size, offsets.size)
+
+    [offsets[names.size + bad], offsets[bad]].each { |o| zip[o, aes.bytesize] = extra }
+    zip
   end
 end
