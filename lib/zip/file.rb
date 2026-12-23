@@ -75,7 +75,8 @@ module Zip
     # a new archive if it doesn't exist already.
     #
     # Raises InvalidEntryError if the central directory holds an entry that
-    # cannot be read, such as one with an unsupported AES encryption strength
+    # cannot be read, such as one with an unsupported AES encryption strength,
+    # different AES extra fields in its local and central directory headers,
     # or a Zip64 extra field that is missing a size or offset.
     def initialize(path_or_io, create: false, buffer: false,
                    restore_ownership: DEFAULT_RESTORE_OPTIONS[:restore_ownership],

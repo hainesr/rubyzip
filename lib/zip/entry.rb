@@ -550,6 +550,12 @@ module Zip
       else
         @extra = ::Zip::ExtraField.new(buf, local: local)
       end
+
+      # Zip::File uses the central directory's AES record, but the entry's
+      # data is read using its local header's, so they must be the same.
+      return unless aes? && @extra[:aes].malformed?
+
+      raise InvalidEntryError.new(@name, 'AES extra field records do not match')
     end
 
     def read_c_dir_entry(io) # :nodoc:

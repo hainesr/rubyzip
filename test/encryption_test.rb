@@ -326,6 +326,29 @@ class EncryptionTest < Minitest::Test
     end
   end
 
+  # The local and central directory headers must hold the same AES extra
+  # field, otherwise one of them is wrong, and Zip::File cannot tell which.
+  def test_aes_local_version_mismatch_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x01\x00AE\x03\x08\x00".b, central: false)
+    assert_aes_records_mismatch_rejected(zip)
+  end
+
+  def test_aes_local_strength_mismatch_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00AE\x01\x08\x00".b, central: false)
+    assert_aes_records_mismatch_rejected(zip)
+  end
+
+  # The local header now says the data is stored, so InputStream rejects it.
+  def test_aes_local_compression_method_mismatch_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00AE\x03\x00\x00".b, central: false)
+    assert_aes_records_mismatch_rejected(zip, local_readable: false)
+  end
+
+  def test_aes_central_compression_method_mismatch_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00AE\x03\x00\x00".b, local: false)
+    assert_aes_records_mismatch_rejected(zip)
+  end
+
   # The sizes in the headers are not covered by the AES authentication code,
   # so an entry whose sizes cannot be right is rejected.
   def test_aes_compressed_size_too_small_is_rejected
@@ -381,10 +404,27 @@ class EncryptionTest < Minitest::Test
     end
   end
 
+  # Zip::File rejects the entry. InputStream only reads the local header, so
+  # it still reads the entry if its local header is right on its own.
+  def assert_aes_records_mismatch_rejected(zip, local_readable: true)
+    error = assert_raises(Zip::InvalidEntryError) { Zip::File.open_buffer(zip) }
+    assert_equal('secret.txt', error.entry_name)
+    assert_equal("Entry 'secret.txt' cannot be read: AES extra field records do not match.", error.message)
+    return unless local_readable
+
+    Zip::InputStream.open(
+      StringIO.new(zip),
+      decrypter: Zip::AESDecrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
+    ) do |zis|
+      assert_equal('secret.txt', zis.get_next_entry.name)
+      assert_equal('hello', zis.read)
+    end
+  end
+
   # Write an AES-256 encrypted zip with an entry for each of `names`, then
-  # replace the AES extra field of the entry at index `bad`, in both its local
-  # and central directory headers, with `extra`.
-  def aes_zip_with_extra_field(extra, names: ['secret.txt'], bad: 0)
+  # replace the AES extra field of the entry at index `bad` with `extra`, in
+  # its local and central directory headers, or only in the one asked for.
+  def aes_zip_with_extra_field(extra, names: ['secret.txt'], bad: 0, local: true, central: true)
     aes = "\x01\x99\x07\x00\x02\x00AE\x03\x08\x00".b
     encrypter = Zip::AESEncrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
     zip = Zip::OutputStream.write_buffer(StringIO.new, encrypter: encrypter) do |zos|
@@ -400,7 +440,10 @@ class EncryptionTest < Minitest::Test
     offsets << offset while (offset = zip.index(aes, offset + 1))
     assert_equal(2 * names.size, offsets.size)
 
-    [offsets[names.size + bad], offsets[bad]].each { |o| zip[o, aes.bytesize] = extra }
+    patch = []
+    patch << offsets[names.size + bad] if central
+    patch << offsets[bad] if local
+    patch.each { |o| zip[o, aes.bytesize] = extra }
     zip
   end
 end
