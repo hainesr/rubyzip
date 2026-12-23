@@ -4,6 +4,7 @@ require_relative 'test_helper'
 
 class Zip64SupportTest < Minitest::Test
   TEST_FILE = File.join(File.dirname(__FILE__), 'data', 'zip64-sample.zip')
+  SYMLINK_ZIP = File.join(File.dirname(__FILE__), 'data', 'path_traversal', 'jwilk', 'dirsymlink.zip')
 
   def test_open_zip64_file
     zip_file = ::Zip::File.open(TEST_FILE)
@@ -94,6 +95,35 @@ class Zip64SupportTest < Minitest::Test
     Zip.reset!
   end
 
+  # Directories and symlinks that already have a Zip64 field must have it
+  # filled in too, so that the local header's size markers have data.
+  def test_non_file_zip64_field_with_one_size_is_filled
+    types = [:directory, :symlink]
+    sizes = [:original_size, :compressed_size]
+    [true, false].each do |support|
+      types.each do |type|
+        sizes.each do |size|
+          Zip.write_zip64_support = support
+          entry = non_file_entry(type)
+          assert_equal(type, entry.ftype)
+          entry.extra.create(:zip64).send(:"#{size}=", entry.send(size == :original_size ? :size : :compressed_size))
+
+          io = StringIO.new(+'')
+          entry.write_local_entry(io)
+          io.rewind
+
+          read = Zip::Entry.read_local_entry(io)
+          assert_equal(entry.size, read.size)
+          assert_equal(entry.compressed_size, read.compressed_size)
+          assert_equal(entry.size, read.extra[:zip64].original_size)
+          assert_equal(entry.compressed_size, read.extra[:zip64].compressed_size)
+        end
+      end
+    end
+  ensure
+    Zip.reset!
+  end
+
   def test_read_zip64_cdir_offset
     Zip::File.open_buffer(zip64_cdir_offset_zip) do |zip_file|
       assert_equal(60, zip_file.find_entry('b.txt').extra[:zip64].relative_header_offset)
@@ -156,6 +186,12 @@ class Zip64SupportTest < Minitest::Test
   end
 
   private
+
+  def non_file_entry(type)
+    return Zip::Entry.new('f.zip', 'd/') if type == :directory
+
+    Zip::File.open(SYMLINK_ZIP) { |zf| zf.find_entry('tmp') }
+  end
 
   # Write a zip with two small entries, and then move the second entry's
   # local header offset into its central directory Zip64 extra field, as

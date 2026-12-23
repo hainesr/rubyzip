@@ -924,10 +924,11 @@ module Zip
 
     # rubocop:disable Style/GuardClause
     def prep_local_zip64_extra
-      # Without Zip64 write support no Zip64 field is added, but one that is
-      # already there is filled in, so that the header's markers have data.
+      # Without Zip64 write support no Zip64 field is added, and one is never
+      # added to a directory or symlink. But one that is already there is
+      # always filled in, so that the header's markers have data.
       return unless ::Zip.write_zip64_support || zip64?
-      return if (!zip64? && @size && @size < 0xFFFFFFFF) || !file?
+      return if !zip64? && (!file? || (@size && @size < 0xFFFFFFFF))
 
       # Might not know size here, so need ZIP64 just in case.
       # If we already have a ZIP64 extra (placeholder) then we must fill it in.
