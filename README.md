@@ -451,6 +451,14 @@ Some zip files might have an invalid date format, which will raise a warning. Yo
 Zip.warn_invalid_date = false
 ```
 
+### Extra Field Validation
+
+When writing a zip file, rubyzip checks that each extra field it knows about is complete and self-consistent before writing it to an entry's local and central directory headers. Any extra field that fails this check, for example a timestamp field that claims a modification time it does not have, is left out of both headers, and a warning is raised. You can hide this warning with the following setting:
+
+```ruby
+Zip.warn_invalid_extra_fields = false
+```
+
 ### Validating Declared Number of Entries
 
 When reading a zip file it is potentially dangerous to trust what it tells you about how many entries it contains. A malformed zip file could claim a high number of entries in an attempt to waste internal resources, or crash the processing application.

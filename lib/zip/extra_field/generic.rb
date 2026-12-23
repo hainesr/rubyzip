@@ -30,6 +30,14 @@ module Zip
       true
     end
 
+    # Is this extra field complete and self-consistent, so that it can be
+    # written to both the local and central directory headers? Specific
+    # extra field types override this. The default keeps the existing
+    # behaviour, of always writing a field out, for those that do not yet.
+    def valid?
+      true
+    end
+
     def to_local_bin
       s = pack_for_local
       (self.class.const_get(:HEADER_ID) + [s.bytesize].pack('v')) << s

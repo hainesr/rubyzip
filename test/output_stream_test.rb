@@ -162,6 +162,20 @@ class ZipOutputStreamTest < Minitest::Test
     end
   end
 
+  def test_put_next_entry_skips_invalid_extra_fields
+    assert_output('', /\AWARNING: skipping invalid 'universaltime' [^\n]*'bad_ut.txt'\.\n\z/) do
+      write_entry_with_invalid_extra_field
+    end
+    assert_invalid_extra_field_skipped
+  end
+
+  def test_put_next_entry_skips_invalid_extra_fields_silently
+    Zip.warn_invalid_extra_fields = false
+
+    assert_silent { write_entry_with_invalid_extra_field }
+    assert_invalid_extra_field_skipped
+  end
+
   def test_put_next_entry_raises_on_duplicate_name
     Zip::OutputStream.open(TEST_ZIP.zip_name) do |zos|
       zos.put_next_entry('dup.txt')
@@ -547,6 +561,33 @@ class ZipOutputStreamTest < Minitest::Test
     TEST_ZIP.entry_names.each do |entry_name|
       zos.put_next_entry(entry_name)
       File.open(entry_name, 'rb') { |f| zos.write(f.read) }
+    end
+  end
+
+  # The UT field claims an mtime, but doesn't have one, so it is invalid.
+  def write_entry_with_invalid_extra_field
+    extra = "UT\x01\x00\x01Ux\x04\x00\xE8\x03\xE8\x03".b
+    entry = ::Zip::Entry.new(TEST_ZIP.zip_name, 'bad_ut.txt', extra: extra)
+
+    ::Zip::OutputStream.open(TEST_ZIP.zip_name) do |zos|
+      zos.put_next_entry(entry)
+      zos << 'hello'
+    end
+  end
+
+  def assert_invalid_extra_field_skipped
+    ::Zip::File.open(TEST_ZIP.zip_name) do |zf|
+      entry = zf.get_entry('bad_ut.txt')
+      refute(entry.extra.member?(:universaltime))
+      assert(entry.extra.member?(:iunix))
+      assert_equal('hello', zf.read(entry))
+    end
+
+    ::Zip::InputStream.open(TEST_ZIP.zip_name) do |zis|
+      entry = zis.get_next_entry
+      refute(entry.extra.member?(:universaltime))
+      assert_equal(1_000, entry.extra[:iunix].uid)
+      assert_equal('hello', zis.read)
     end
   end
 end

@@ -191,4 +191,36 @@ class ZipExtraFieldTest < Minitest::Test
     refute(extra.member?(:zip64))
     assert_equal(1, extra.keys.size)
   end
+
+  def test_invalid_fields_are_not_written
+    iunix = "Ux\x04\x00\xE8\x03\xE8\x03".b
+    bad_ut = "UT\x01\x00\x01".b # Claims mtime, but doesn't have it.
+    extra = ::Zip::ExtraField.new(bad_ut + iunix)
+    extra.merge('foo')
+
+    assert(extra.member?(:universaltime))
+    refute_predicate(extra[:universaltime], :valid?)
+    assert_predicate(extra[:iunix], :valid?) # Inherits Generic#valid?
+
+    # IUnix has no data in the central directory header.
+    assert_equal("Ux\x00\x00foo".b, extra.to_c_dir_bin)
+    assert_equal(iunix, extra.to_local_bin)
+    assert_equal(extra.to_c_dir_bin.bytesize, extra.c_dir_size)
+    assert_equal(extra.to_local_bin.bytesize, extra.local_size)
+  end
+
+  def test_warn_invalid_fields_once
+    extra = ::Zip::ExtraField.new("UT\x01\x00\x01".b)
+
+    assert_output('', /skipping invalid 'universaltime' extra field in zip entry 'test.txt'/) do
+      extra.warn_invalid_fields('test.txt')
+    end
+
+    assert_silent { extra.warn_invalid_fields('test.txt') }
+  end
+
+  def test_no_warning_for_valid_fields
+    extra = ::Zip::ExtraField.new("UT\x05\x00\x01PS>A".b)
+    assert_silent { extra.warn_invalid_fields('test.txt') }
+  end
 end

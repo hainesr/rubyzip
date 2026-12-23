@@ -454,8 +454,9 @@ module Zip
       # its size. At this point we have to keep extra fields if they are present.
       if rewrite
         verify_local_header_size!
-      elsif suppress_extra_fields
-        @extra.suppress_fields!(suppress_extra_fields)
+      else
+        @extra.suppress_fields!(suppress_extra_fields) if suppress_extra_fields
+        @extra.warn_invalid_fields(@name)
       end
 
       @local_header_offset = io.tell
@@ -655,6 +656,7 @@ module Zip
       end
 
       @extra.suppress_fields!(suppress_extra_fields) if suppress_extra_fields
+      @extra.warn_invalid_fields(@name)
       io << pack_c_dir_entry
 
       io << @name

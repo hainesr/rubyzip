@@ -68,14 +68,28 @@ module Zip
       end
     end
 
+    # Warn about any extra fields that are invalid, and so will not be
+    # written out. Each field is only warned about once.
+    def warn_invalid_fields(entry_name)
+      return unless ::Zip.warn_invalid_extra_fields
+
+      @warned_invalid ||= []
+      each do |k, v|
+        next if v.valid? || @warned_invalid.include?(k)
+
+        @warned_invalid << k
+        warn "WARNING: skipping invalid '#{k}' extra field in zip entry '#{entry_name}'."
+      end
+    end
+
     def to_local_bin
-      ordered_values.map! { |v| v.to_local_bin.force_encoding('BINARY') }.join
+      valid_values.map! { |v| v.to_local_bin.force_encoding('BINARY') }.join
     end
 
     alias to_s to_local_bin
 
     def to_c_dir_bin
-      ordered_values.map! { |v| v.to_c_dir_bin.force_encoding('BINARY') }.join
+      valid_values.map! { |v| v.to_c_dir_bin.force_encoding('BINARY') }.join
     end
 
     def c_dir_size
@@ -88,6 +102,14 @@ module Zip
 
     alias length local_size
     alias size local_size
+
+    private
+
+    # Only valid fields are written out, so that the local and central
+    # directory headers are both complete and consistent with each other.
+    def valid_values
+      ordered_values.select(&:valid?)
+    end
   end
 end
 
