@@ -63,6 +63,14 @@ module Zip
         (@relative_header_offset && @relative_header_offset >= 0xFFFFFFFF))
     end
 
+    # The Zip64 extra field is never skipped when writing: the entry's headers
+    # mark which sizes and offsets are held in it. Its values are rebuilt from
+    # the entry each time it is written (see `Entry#prep_local_zip64_extra`
+    # and `Entry#prep_cdir_zip64_extra`).
+    def valid?
+      true
+    end
+
     def pack_for_local
       # Local header entries must contain original size and compressed size;
       # other fields do not apply.

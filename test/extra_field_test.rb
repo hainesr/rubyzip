@@ -223,4 +223,15 @@ class ZipExtraFieldTest < Minitest::Test
     extra = ::Zip::ExtraField.new("UT\x05\x00\x01PS>A".b)
     assert_silent { extra.warn_invalid_fields('test.txt') }
   end
+
+  # Zip64 is never skipped, as the entry's headers depend on it.
+  def test_zip64_always_valid
+    extra = ::Zip::ExtraField.new
+    zip64 = extra.create(:zip64)
+    assert_predicate(zip64, :valid?)
+
+    zip64.original_size = 5_000_000_000
+    assert_predicate(zip64, :valid?)
+    refute_empty(extra.to_c_dir_bin)
+  end
 end

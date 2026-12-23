@@ -281,4 +281,41 @@ class EncryptionTest < Minitest::Test
       assert_equal ::File.read("#{DATA_DIR}/#{INPUT_FILE5}"), zis.read
     end
   end
+
+  # As with an unsupported vendor ID or version, an entry with an unsupported
+  # AES extra field is rejected when it is read, so it is not listed.
+  def test_aes_unsupported_strength_is_rejected
+    zip = aes_zip_with_extra_field("\x01\x99\x07\x00\x02\x00AE\x07\x08\x00".b)
+    assert_aes_entry_rejected(zip)
+  end
+
+  def test_aes_truncated_extra_field_is_rejected
+    # Only 5 of the 7 bytes belong to the AES field, so it has no compression method.
+    zip = aes_zip_with_extra_field("\x01\x99\x05\x00\x02\x00AE\x03\x08\x00".b)
+    assert_aes_entry_rejected(zip)
+
+    # And so the archive can be committed without a TypeError.
+    Zip::File.open_buffer(zip) { |zf| zf.get_output_stream('added.txt') { |os| os << 'x' } }
+  end
+
+  private
+
+  def assert_aes_entry_rejected(zip)
+    assert_empty(Zip::File.open_buffer(zip).entries)
+    assert_nil(Zip::InputStream.open(StringIO.new(zip), &:get_next_entry))
+  end
+
+  # Write an AES-256 encrypted zip, then replace its AES extra field, in both
+  # the local and central directory headers, with `extra`.
+  def aes_zip_with_extra_field(extra)
+    aes = "\x01\x99\x07\x00\x02\x00AE\x03\x08\x00".b
+    encrypter = Zip::AESEncrypter.new('password', Zip::AESEncryption::STRENGTH_256_BIT)
+    zip = Zip::OutputStream.write_buffer(StringIO.new, encrypter: encrypter) do |zos|
+      zos.put_next_entry('secret.txt')
+      zos << 'hello'
+    end.string
+
+    assert_equal(2, zip.scan(aes).size)
+    zip.gsub(aes, extra)
+  end
 end

@@ -865,6 +865,14 @@ module Zip
         raise Error, "Unsupported encryption style #{@extra[:aes].vendor_version}"
       end
 
+      unless ::Zip::AESEncryption::STRENGTHS.include? @extra[:aes].encryption_strength
+        raise Error, "Unsupported encryption strength #{@extra[:aes].encryption_strength}"
+      end
+
+      if @extra[:aes].compression_method.nil?
+        raise Error, 'AES extra field is missing its compression method'
+      end
+
       @compression_method = @extra[:aes].compression_method if ftype != :directory
     end
 
